@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>像素風接水果遊戲</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+body { margin:0; display:flex; justify-content:center; background:black; font-family:'Press Start 2P', monospace; color:white; }
+#container { position:relative; width:360px; height:600px; }
+canvas { image-rendering:pixelated; display:block; width:100%; height:100%; }
+#nameInput, #startBtn, #catSelect {
+  position:absolute; width:100%; text-align:center; font-family:'Press Start 2P';
+}
+#nameInput { top:200px; font-size:14px; }
+#startBtn { top:250px; }
+#catSelect { top:180px; display:none; }
+#catSelect img {
+  margin:0 10px;
+  cursor:pointer;
+  width:128px;
+  height:128px;
+  border:2px solid #fff;
+  image-rendering:pixelated;
+  transition: all 0.1s;
+}
+#catSelect img:hover { border-color: #FFD700; transform: scale(1.1); }
+#catSelect img.selected { border-color: #FF4500; transform: scale(1.2); }
+</style>
+</head>
+<body>
+<div id="container">
+<input type="text" id="nameInput" placeholder="輸入名字">
+<button id="startBtn">開始遊戲</button>
+
+<div id="catSelect">
+  <p style="color:white; font-size:14px;">選擇你的貓咪：</p>
+  <img class="catBtn" src="cat1.png" data-src="cat1.png">
+  <img class="catBtn" src="cat2.png" data-src="cat2.png">
+  <img class="catBtn" src="cat3.png" data-src="cat3.png">
+</div>
+
+<canvas id="game" width="360" height="600"></canvas>
+</div>
+
+<script>
+let canvas = document.getElementById("game");
+let ctx = canvas.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+
+// 背景
+let bgImg = new Image();
+bgImg.src = "background.png";  
+
+// 角色貓咪
+let catImg = new Image();
+catImg.src = "cat1.png";
+
+// 水果
+let itemImgs = [], itemData = [
+  {src:"apple.png",score:10},
+  {src:"banana.png",score:20},
+  {src:"orange.png",score:15},
+  {src:"grape.png",score:25},
+  {src:"watermelon.png",score:30}
+];
+for(let i=0;i<itemData.length;i++){
+  let img=new Image(); img.src=itemData[i].src; itemImgs.push({img:img, score:itemData[i].score});
+}
+
+// 遊戲變數
+let cat, items, score, gameOver, timeLeft, timer;
+let playerName="", gameStarted=false;
+let selectedCatSrc="cat1.png";
+
+function initGame(){
+  cat={x:116,y:450,width:128,height:128}; // 貓咪尺寸
+  items=[];
+  score=0;
+  gameOver=false;
+  timeLeft=30;
+  if(timer) clearInterval(timer);
+  timer=setInterval(()=>{
+    if(!gameOver){
+      timeLeft--;
+      if(timeLeft<=0){
+        gameOver=true;
+        saveScore();
+        clearInterval(timer);
+      }
+    }
+  },1000);
+}
+
+function saveScore(){
+  if(!playerName) playerName="玩家";
+  let leaderboard=JSON.parse(localStorage.getItem("leaderboard")||"[]");
+  leaderboard.push({name:playerName,score:score});
+  leaderboard.sort((a,b)=>b.score-a.score);
+  if(leaderboard.length>5) leaderboard=leaderboard.slice(0,5);
+  localStorage.setItem("leaderboard",JSON.stringify(leaderboard));
+}
+
+// 鍵盤控制
+document.addEventListener("keydown", e=>{
+  if(gameStarted){
+    if(e.key==="ArrowLeft") { cat.x -= 20; if(cat.x<0) cat.x=0; }
+    if(e.key==="ArrowRight") { cat.x += 20; if(cat.x+cat.width>canvas.width) cat.x=canvas.width-cat.width; }
+  }
+});
+
+// 手機觸控控制
+canvas.addEventListener("touchmove", e=>{
+  if(gameStarted){
+    e.preventDefault();
+    let t = e.touches[0];
+    let rect = canvas.getBoundingClientRect();
+    let newX = t.clientX - rect.left - cat.width/2;
+    if(newX < 0) newX = 0;
+    if(newX + cat.width > canvas.width) newX = canvas.width - cat.width;
+    cat.x = newX;
+  }
+}, {passive:false});
+
+// 名字輸入
+document.getElementById("startBtn").addEventListener("click",()=>{
+  playerName=document.getElementById("nameInput").value;
+  document.getElementById("nameInput").style.display="none";
+  document.getElementById("startBtn").style.display="none";
+  document.getElementById("catSelect").style.display="block";
+});
+
+// 選擇貓咪
+document.querySelectorAll(".catBtn").forEach(btn=>{
+  btn.addEventListener("click",()=>{
+    document.querySelectorAll(".catBtn").forEach(b=>b.classList.remove("selected"));
+    btn.classList.add("selected");
+    selectedCatSrc=btn.getAttribute("data-src");
+    catImg.src=selectedCatSrc;
+
+    setTimeout(()=>{
+      document.getElementById("catSelect").style.display="none";
+      gameStarted=true;
+      initGame();
+    },150);
+  });
+});
+
+// 水果掉落
+function spawnItem(){
+  if(gameOver||!gameStarted) return;
+  let data=itemImgs[Math.floor(Math.random()*itemImgs.length)];
+  items.push({x:Math.random()*296,y:0,size:64,img:data.img,score:data.score,speed:2+Math.random()*3});
+}
+setInterval(spawnItem,1000);
+
+// 更新遊戲
+function update(){
+  if(gameOver||!gameStarted) return;
+  for(let i=items.length-1;i>=0;i--){
+    let it=items[i]; it.y+=it.speed;
+    if(it.y+it.size>=cat.y && it.x+it.size>cat.x && it.x<cat.x+cat.width){
+      score+=it.score; items.splice(i,1);
+    } else if(it.y>600) items.splice(i,1);
+  }
+}
+
+// 繪製畫面
+function draw(){
+  ctx.drawImage(bgImg,0,0,canvas.width,canvas.height);
+
+  if(!gameStarted){
+    ctx.fillStyle="white";
+    ctx.font="14px 'Press Start 2P'";
+    ctx.fillText("請輸入名字後按開始",30,100);
+    return;
+  }
+
+  ctx.drawImage(catImg,cat.x,cat.y,cat.width,cat.height);
+  for(let it of items) ctx.drawImage(it.img,it.x,it.y,it.size,it.size);
+
+  ctx.fillStyle="black"; ctx.font="14px 'Press Start 2P'";
+  ctx.fillText("SCORE:"+score,10,30);
+  ctx.fillText("TIME:"+timeLeft,10,60);
+
+  if(gameOver){
+    ctx.fillStyle="red"; ctx.font="20px 'Press Start 2P'";
+    ctx.fillText("GAME OVER",60,250);
+    ctx.fillText("FINAL:"+score,60,290);
+
+    let leaderboard=JSON.parse(localStorage.getItem("leaderboard")||"[]");
+    ctx.fillStyle="white"; ctx.font="12px 'Press Start 2P'";
+    ctx.fillText("排行榜:",120,330);
+    let colors=["#FFD700","#C0C0C0","#CD7F32","#33CC33","#3399FF"];
+    for(let i=0;i<leaderboard.length;i++){
+      ctx.fillStyle=colors[i%colors.length];
+      ctx.fillRect(50,350+i*30,260,25);
+      ctx.fillStyle="black";
+      ctx.fillText(`${i+1}.${leaderboard[i].name}:${leaderboard[i].score}`,60,370+i*30);
+    }
+
+    ctx.fillStyle="blue"; ctx.fillRect(100,500,160,40);
+    ctx.fillStyle="white"; ctx.font="14px 'Press Start 2P'";
+    ctx.fillText("RESTART",140,528);
+  }
+}
+
+function loop(){update(); draw(); requestAnimationFrame(loop);}
+loop();
+
+// Restart
+canvas.addEventListener("click",e=>{
+  if(gameOver){
+    let rect=canvas.getBoundingClientRect();
+    let x=e.clientX-rect.left, y=e.clientY-rect.top;
+    if(x>=100 && x<=260 && y>=500 && y<=540){
+      initGame();
+    }
+  }
+});
+</script>
+</body>
+</html>
